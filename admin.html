@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Roll Call admin</title>
+<style>
+:root{--paper:#eef2f6;--ink:#10213f;--mute:#56627a;--line:#d3dae6;--card:#fff;--accent:#1d4ed8;--absent:#d63f38}
+@media (prefers-color-scheme:dark){:root{--paper:#0e1626;--ink:#e9eef8;--mute:#9aa6bd;--line:#26324a;--card:#16203a;--accent:#7f9bff}}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 "Avenir Next","Segoe UI",system-ui,sans-serif}
+header{display:flex;justify-content:space-between;align-items:center;padding:12px 24px;background:var(--ink);color:var(--paper)}
+header b{font-size:1.1rem;letter-spacing:-.02em}header button{color:var(--paper)}
+main{max-width:980px;margin:0 auto;padding:24px 20px}h1{letter-spacing:-.03em;margin:.2em 0 .5em}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:18px}
+.stat{background:var(--card);border:1px solid var(--line);border-left:6px solid var(--accent);border-radius:12px;padding:12px 16px}
+.stat b{display:block;font-size:2rem;line-height:1.1}.stat span{color:var(--mute)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:18px;overflow-x:auto}
+input,button{font:inherit;color:inherit;padding:7px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card)}button{cursor:pointer;font-weight:600}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}button.danger{color:var(--absent);border-color:var(--absent)}button.link{border:0;background:none}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+form{display:grid;gap:12px;max-width:320px}label{display:grid;gap:4px;font-weight:600}
+table{width:100%;border-collapse:collapse;min-width:520px}th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)}th{color:var(--mute);font-weight:600;font-size:.9rem}
+.tag{padding:1px 10px;border-radius:99px;background:var(--paper);border:1px solid var(--line);font-size:.85rem}
+#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--paper);padding:9px 18px;border-radius:8px;opacity:0;pointer-events:none;transition:opacity .2s}#toast.show{opacity:1}
+</style>
+</head>
+<body>
+<header><b>Roll Call · Admin</b><span id="out"></span></header>
+<main id="app"></main><div id="toast" role="status"></div>
+<script>
+const app=document.getElementById('app');
+const api=async(m,u,b)=>{const r=await fetch('/api'+u,{method:m,headers:{'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Something went wrong.');return d};
+const el=(t,a={},...k)=>{const e=document.createElement(t);for(const[n,v]of Object.entries(a))n.startsWith('on')?e.addEventListener(n.slice(2),v):n==='class'?e.className=v:e.setAttribute(n,v);e.append(...k.flat().filter(x=>x!=null&&x!==false));return e};
+const toast=m=>{const t=document.getElementById('toast');t.textContent=m;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2500)};
+const guard=f=>async(...a)=>{try{await f(...a)}catch(e){toast(e.message)}};
+async function boot(){const me=await api('GET','/me');document.getElementById('out').replaceChildren();
+ if(me?.role!=='admin')return login();
+ document.getElementById('out').append(el('button',{class:'link',onclick:guard(async()=>{await api('POST','/logout');boot()})},'Log out'));dash()}
+function login(){const f=el('form',{onsubmit:guard(async e=>{e.preventDefault();await api('POST','/login',{username:'admin',password:f.password.value});boot()})},
+ el('label',{},'Admin password',el('input',{name:'password',type:'password',required:'',autocomplete:'current-password'})),el('button',{class:'primary'},'Log in'));
+ app.replaceChildren(el('h1',{},'Admin login'),el('div',{class:'card'},f))}
+async function dash(){
+ const [s,users,classes]=await Promise.all([api('GET','/admin/stats'),api('GET','/admin/users'),api('GET','/admin/classes')]);
+ const act=(label,cls,fn)=>el('button',{class:cls,onclick:guard(async()=>{await fn();dash()})},label);
+ app.replaceChildren(el('h1',{},'Overview'),
+  el('div',{class:'stats'},[['Teachers',s.teachers],['Students',s.students],['Classes',s.classes],['Attendance records',s.records]].map(([l,n])=>el('div',{class:'stat'},el('b',{},n),el('span',{},l)))),
+  el('h2',{},'People'),el('div',{class:'card'},el('table',{},el('tr',{},['Name','Username','Role','Joined',''].map(h=>el('th',{},h))),
+   users.map(u=>el('tr',{},el('td',{},u.name),el('td',{},u.username),el('td',{},el('span',{class:'tag'},u.role)),el('td',{},u.created),
+    el('td',{},act('Reset password','',async()=>{const p=prompt(`New password for ${u.name} (6+ characters)`);if(p)await api('POST',`/admin/users/${u.id}/password`,{password:p})}),' ',
+     act('Delete','danger',async()=>{if(confirm(`Delete ${u.name}${u.role==='teacher'?' and all their classes':''}?`))await api('DELETE',`/admin/users/${u.id}`)})))))),
+  el('h2',{},'Classes'),el('div',{class:'card'},el('table',{},el('tr',{},['Class','Teacher','Code','Students',''].map(h=>el('th',{},h))),
+   classes.map(c=>el('tr',{},el('td',{},c.name),el('td',{},c.teacher||'-'),el('td',{},c.code),el('td',{},c.count),
+    el('td',{},act('Delete','danger',async()=>{if(confirm(`Delete class ${c.name}?`))await api('DELETE',`/admin/classes/${c.id}`)})))))))}
+boot();
+</script>
+</body>
+</html>

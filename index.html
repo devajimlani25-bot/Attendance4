@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Roll Call: class attendance</title>
+<style>
+:root{--paper:#eef2f6;--ink:#10213f;--mute:#56627a;--line:#d3dae6;--card:#fff;--accent:#1d4ed8;--present:#18946a;--late:#e3a008;--absent:#d63f38}
+@media (prefers-color-scheme:dark){:root{--paper:#0e1626;--ink:#e9eef8;--mute:#9aa6bd;--line:#26324a;--card:#16203a;--accent:#7f9bff}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 "Avenir Next","Segoe UI",system-ui,sans-serif}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 24px;background:var(--card);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:1.15rem;letter-spacing:-.02em}
+.mark{display:grid;grid-template:repeat(2,10px)/repeat(2,10px);gap:3px}.mark i{border-radius:3px;background:var(--present)}.mark i:nth-child(2){background:var(--late)}.mark i:nth-child(3){background:var(--absent)}.mark i:nth-child(4){background:var(--accent)}
+main{max-width:920px;margin:0 auto;padding:24px 20px}
+h1{font-size:2rem;line-height:1.15;letter-spacing:-.03em;margin:.2em 0 .4em}h2{font-size:1.2rem;margin:.2em 0 .5em}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:16px}
+input,select,button{font:inherit;color:inherit;padding:9px 13px;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+button{cursor:pointer;font-weight:600}button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+@media (prefers-color-scheme:dark){button.primary{color:#0e1626}}
+button.link{border:0;background:none;color:var(--accent);padding:4px 6px}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+form{display:grid;gap:12px}label{display:grid;gap:4px;font-weight:600;font-size:.92rem}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.tabs button.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.hero{display:grid;grid-template-columns:1.1fr 1fr;gap:32px;align-items:center;padding-top:24px}
+.hero p{color:var(--mute);max-width:36ch}
+.demo{display:grid;grid-template-columns:repeat(6,1fr);gap:7px;margin-top:22px;max-width:380px}
+.demo i{aspect-ratio:1.25;border-radius:9px;background:var(--line)}
+.grid{display:grid;gap:9px;margin:12px 0}
+.front{text-align:center;color:var(--mute);font-size:.85rem;border-top:4px solid var(--ink);border-radius:2px;padding-top:4px}
+.seat{min-height:68px;padding:4px;overflow-wrap:anywhere;border:2px dashed var(--line);border-radius:12px;color:var(--mute);font-weight:600}
+.seat.taken{border:2px solid var(--line);color:var(--ink);background:var(--card)}
+.present{background:var(--present)!important;border-color:var(--present)!important;color:#fff!important}
+.late{background:var(--late)!important;border-color:var(--late)!important;color:#1b1500!important}
+.absent{background:var(--absent)!important;border-color:var(--absent)!important;color:#fff!important}
+.chip{display:inline-block;padding:2px 11px;border-radius:99px;font-size:.88rem;font-weight:600;margin:6px 6px 0 0}
+.sel{outline:3px solid var(--accent)}
+.pill{display:inline-block;background:var(--paper);border:1px dashed var(--ink);border-radius:8px;padding:2px 10px;font-weight:800;letter-spacing:.08em}
+table{width:100%;border-collapse:collapse}td{padding:7px 4px;border-bottom:1px solid var(--line)}
+#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--paper);padding:9px 18px;border-radius:8px;opacity:0;pointer-events:none;transition:opacity .2s}#toast.show{opacity:1}
+@media (max-width:720px){.hero{grid-template-columns:1fr}.demo{display:none}header{padding:12px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header><div class="brand"><span class="mark"><i></i><i></i><i></i><i></i></span>Roll Call</div><span id="who"></span></header>
+<main id="app"></main><div id="toast" role="status"></div>
+<script>
+const app=document.getElementById('app'),who=document.getElementById('who'),STATES=['','present','late','absent'];
+const api=async(m,u,b)=>{const r=await fetch('/api'+u,{method:m,headers:{'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Something went wrong.');return d};
+const el=(t,a={},...k)=>{const e=document.createElement(t);for(const[n,v]of Object.entries(a))n.startsWith('on')?e.addEventListener(n.slice(2),v):n==='class'?e.className=v:e.setAttribute(n,v);e.append(...k.flat().filter(x=>x)); return e};
+const toast=m=>{const t=document.getElementById('toast');t.textContent=m;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2500)};
+const guard=f=>async(...a)=>{try{await f(...a)}catch(e){toast(e.message)}};
+const show=(...n)=>app.replaceChildren(...n),today=()=>new Date().toISOString().slice(0,10);
+const field=(l,n,t='text')=>el('label',{},l,el('input',{name:n,type:t,required:'',autocomplete:t==='password'?'current-password':'off'}));
+
+async function boot(){const me=await api('GET','/me');who.replaceChildren();if(!me)return authView();
+ who.append(`${me.name} (${me.role}) `,el('button',{class:'link',onclick:guard(async()=>{await api('POST','/logout');boot()})},'Log out'));
+ me.role==='admin'?(location.href='/admin'):me.role==='teacher'?teacherHome():studentHome()}
+
+function authView(mode='login'){
+ const form=el('form',{onsubmit:guard(async e=>{e.preventDefault();await api('POST',mode==='login'?'/login':'/signup',Object.fromEntries(new FormData(form)));boot()})},
+  mode==='signup'&&el('label',{},'I am a',el('select',{name:'role'},el('option',{value:'teacher'},'Teacher'),el('option',{value:'student'},'Student'))),
+  mode==='signup'&&field('Full name','name'),field('Username','username'),field('Password','password','password'),
+  el('button',{class:'primary'},mode==='login'?'Log in':'Create account'));
+ const cols=['present','present','late','present','absent','present'];
+ show(el('div',{class:'hero'},
+  el('div',{},el('h1',{},"Know who's in the room."),el('p',{},'Teachers lay out the seating plan and take attendance in a few taps. Students check their own record.'),
+   el('div',{class:'demo','aria-hidden':'true'},Array.from({length:18},(_,i)=>el('i',{class:i%7===2?'':cols[(i*5)%6]})))),
+  el('div',{class:'card'},el('h2',{},mode==='login'?'Log in':'Create your account'),form,
+   el('p',{},mode==='login'?'New here? ':'Have an account? ',el('button',{class:'link',onclick:()=>authView(mode==='login'?'signup':'login')},mode==='login'?'Create an account':'Log in')))))}
+
+async function studentHome(){
+ const cs=await api('GET','/my');
+ const f=el('form',{class:'row',onsubmit:guard(async e=>{e.preventDefault();await api('POST','/join',{code:f.code.value});studentHome()})},el('input',{name:'code',placeholder:'Class code',required:''}),el('button',{class:'primary'},'Join class'));
+ show(el('h1',{},'My classes'),el('div',{class:'card'},f),cs.length?cs.map(c=>el('div',{class:'card'},el('h2',{},c.name),
+  el('div',{},`Teacher: ${c.teacher} · Seat: ${c.seat?`row ${c.seat.row}, seat ${c.seat.col}`:'not assigned yet'}`),
+  ['present','late','absent'].map(s=>el('span',{class:`chip ${s}`},`${s}: ${c.history.filter(h=>h.status===s).length}`)),
+  c.history.length?el('table',{},c.history.map(h=>el('tr',{},el('td',{},h.date),el('td',{},el('span',{class:`chip ${h.status}`},h.status))))):el('p',{},'No attendance recorded yet.'))):el('p',{},'Ask your teacher for a class code, then join above.'))}
+
+async function teacherHome(){
+ const cs=await api('GET','/classes');
+ const f=el('form',{class:'row',onsubmit:guard(async e=>{e.preventDefault();classView((await api('POST','/classes',{name:f.name.value})).id)})},el('input',{name:'name',placeholder:'Class name, e.g. Grade 8 Science',required:'',size:30}),el('button',{class:'primary'},'Create class'));
+ show(el('h1',{},'My classes'),el('div',{class:'card'},f),cs.length?cs.map(c=>el('div',{class:'card'},el('h2',{},c.name),
+  el('p',{},`${c.count} students · Join code `,el('span',{class:'pill'},c.code)),el('button',{class:'primary',onclick:()=>classView(c.id)},'Open'))):el('p',{},'Create your first class, then share its join code.'))}
+
+async function classView(id,mode='attendance',date=today()){
+ const c=await api('GET',`/classes/${id}?date=${date}`);let sel=null;
+ const nameOf=s=>c.students.find(x=>x.id===s)?.name;
+ const cycle=guard(async s=>{const n=STATES[(STATES.indexOf(c.records[s]||'')+1)%4];n?c.records[s]=n:delete c.records[s];await api('PUT',`/classes/${id}/attendance`,{date:c.date,records:c.records});draw()});
+ const draw=()=>{
+  const at={};Object.entries(c.seats).forEach(([s,k])=>at[k]=s);
+  const grid=el('div',{class:'grid',style:`grid-template-columns:repeat(${c.cols},1fr)`});
+  for(let r=0;r<c.rows;r++)for(let q=0;q<c.cols;q++){const k=`${r},${q}`,s=at[k];
+   grid.append(el('button',{class:`seat ${s?'taken '+(mode==='attendance'?c.records[s]||'':''):''}`,'aria-label':s?nameOf(s):`Empty seat row ${r+1} column ${q+1}`,
+    onclick:()=>{if(mode==='attendance')return s&&cycle(s);if(sel){if(s)delete c.seats[s];c.seats[sel]=k;sel=null}else if(s){sel=s;delete c.seats[s]}draw()}},s?nameOf(s):'+'))}
+  const loose=c.students.filter(s=>!c.seats[s.id]);
+  const tab=(m,t)=>el('button',{class:mode===m?'on':'',onclick:()=>{mode=m;sel=null;draw()}},t);
+  const dim=(k,l)=>el('label',{},l,el('input',{type:'number',min:1,max:12,value:c[k],style:'width:80px',onchange:e=>{c[k]=Math.max(1,Math.min(12,+e.target.value||1));draw()}}));
+  show(el('button',{class:'link',onclick:teacherHome},'‹ All classes'),el('h1',{},c.name),el('p',{},'Join code ',el('span',{class:'pill'},c.code)),
+   el('div',{class:'row tabs'},tab('attendance','Take attendance'),tab('seating','Seating plan'),mode==='attendance'&&el('input',{type:'date',value:c.date,onchange:e=>classView(id,mode,e.target.value)})),
+   el('div',{class:'card'},mode==='seating'&&el('div',{class:'row'},dim('rows','Rows'),dim('cols','Seats per row'),el('button',{class:'primary',onclick:guard(async()=>{await api('PUT',`/classes/${id}/seating`,{rows:c.rows,cols:c.cols,seats:c.seats});toast('Seating saved')})},'Save seating')),
+    el('p',{},mode==='attendance'?'Tap a seat to cycle: present, late, absent, unmarked.':sel?`Placing ${nameOf(sel)}: tap an empty seat.`:'Tap a student below, then a seat. Tap a seated student to move them.'),el('div',{class:'front'},'Front of class'),grid),
+   el('div',{class:'card'},el('h2',{},mode==='seating'?'Not seated':'Students without a seat'),loose.length?el('div',{class:'row'},loose.map(s=>el('button',{class:`${sel===s.id?'sel':''} ${mode==='attendance'?c.records[s.id]||'':''}`,onclick:()=>{mode==='attendance'?cycle(s.id):(sel=s.id,draw())}},s.name))):el('p',{},c.students.length?'Everyone has a seat.':'No students yet. Share the join code.')))};
+ draw()}
+boot();
+</script>
+</body>
+</html>
